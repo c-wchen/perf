@@ -4,12 +4,14 @@ import io
 import hashlib
 import os
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
 
 def main():
     root = Path(__file__).resolve().parent
+    print('[INFO] Starting package build: ' + str(root), flush=True)
     files = sorted(root.glob('*.sh')) + [
         root / 'fg2folded.py',
         root / 'commands.conf',
@@ -19,26 +21,28 @@ def main():
     entries = [(path, '100755' if path.suffix in ('.sh', '.py') else '100644')
                for path in files]
     for name in ('FlameGraph', 'perf-tools'):
+        print('[INFO] Reading submodule: ' + name, flush=True)
         module = root / name
         if not (module / '.git').exists():
-            raise SystemExit('Initialize submodules: git submodule update --init --recursive')
+            raise RuntimeError('Initialize submodules: git submodule update --init --recursive')
         # Git modes also identify symlinks checked out as plain files on Windows.
         index = subprocess.check_output(
-            ['git', '-C', str(module), 'ls-files', '--stage', '-z'])
+            ['git', '-C', str(module), 'ls-files', '--stage', '-z'], timeout=30)
         for record in index.split(b'\0'):
             if not record:
                 continue
             metadata, filename = record.split(b'\t', 1)
             mode, _, stage = metadata.decode('ascii').split()
             if stage != '0' or mode not in ('100644', '100755', '120000'):
-                raise SystemExit('Unsupported submodule entry: ' + os.fsdecode(filename))
+                raise RuntimeError('Unsupported submodule entry: ' + os.fsdecode(filename))
             entries.append((module / os.fsdecode(filename), mode))
     for path, mode in entries:
         if not path.is_file() and not (mode == '120000' and path.is_symlink()):
-            raise SystemExit('Missing package input: ' + str(path))
+            raise RuntimeError('Missing package input: ' + str(path))
 
     output = root / 'dist' / 'perf-kit.tar.gz'
     output.parent.mkdir(exist_ok=True)
+    print('[INFO] Packing {} files: {}'.format(len(entries), output), flush=True)
     with tarfile.open(str(output), 'w:gz') as archive:
         for path, mode in entries:
             info = tarfile.TarInfo('perf-kit/' + path.relative_to(root).as_posix())
@@ -63,8 +67,12 @@ def main():
     checksum = hashlib.sha256(output.read_bytes()).hexdigest()
     output.with_name(output.name + '.sha256').write_text(
         checksum + '  ' + output.name + '\n', encoding='ascii')
-    print(output)
+    print('[OK] Package built successfully: ' + str(output), flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception as error:
+        print('[ERROR] Package build failed: ' + str(error), file=sys.stderr, flush=True)
+        sys.exit(1)
