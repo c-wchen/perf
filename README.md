@@ -1,14 +1,82 @@
+## Linux 解包使用
+
+部署依赖、CentOS/Ubuntu/openEuler 安装方式和已知限制见 [DEPENDENCIES.md](DEPENDENCIES.md)。
+源码目录执行 `python build_package.py` 生成 `dist/perf-kit.tar.gz`；包内脚本统一 LF 并设置执行权限。
+目标机解包后执行 `bash check_deps.sh capture` 检查采样依赖，`bash check_deps.sh render` 检查火焰图依赖。
+包内已包含完整 FlameGraph 和 perf-tools 子模块；perf 等系统依赖仍需目标机提供。
+
+## Linux 换行符要求
+
+Shell 和 Python 脚本使用 UTF-8（无 BOM）和 LF（`\n`）换行。
+Windows 的 CRLF（`\r\n`）可能导致 Linux 报 `bad interpreter`、
+`/usr/bin/env: 'bash\r': No such file or directory` 或 `$'\r': command not found`。
+仓库通过 `.gitattributes` 固定脚本使用 LF，支持 EditorConfig 的编辑器也会遵循该设置。
+
+如果 Linux 上已有通过复制等方式带入 CRLF 的脚本，可在仓库根目录修复：
+
+```bash
+sed -i 's/\r$//' ./*.sh ./*.py
+```
+
+通过 Git 克隆时脚本已有可执行权限；手动复制后如丢失权限，可执行 `chmod +x ./*.sh ./*.py`。
+运行脚本请使用 `./脚本名.sh` 或 `bash 脚本名.sh`，其中部分脚本使用 Bash 专有语法。
+
 ## cmd_perf.sh使用
 
-cmd_perf.sh <命令集中命令名称>
+命令集合保存在脚本同目录的 `commands.conf`，通过 key 选择执行。
+不传 key 时打印所有可用命令，不启动采样。默认频率为 99 Hz，命令退出后采样结束。
+输出目录格式与 `attach_perf.sh` 一致，例如 `20261221-0050.087997`。
 
-cmd_perf.sh DD_DIRECT_WR_1MBS_1024CNT
+```bash
+./cmd_perf.sh
+./cmd_perf.sh DD_DIRECT_WR_1MBS_1024CNT
+./cmd_perf.sh --freq 199 DD_DIRECT_WR_1MBS_1024CNT
+./cmd_perf.sh -F 99 DD_DIRECT_WR_1MBS_1024CNT
+```
+
+配置文件每行使用 `KEY=命令`，KEY 使用字母、数字或下划线，等号前后无需空格，命令整体无需加引号。
+支持空行和以 `#` 开头的注释；命令中的等号、引号和 `$(uuidgen)` 等写法会保留，执行所选命令时才展开。
+
+```ini
+LIST_FILES=ls -lh /tmp
+```
+现有 `NVMEDISK` 预设直接写入 `/dev/nvme0n1`，执行前请确认目标设备。
 
 
 ## attach_perf.sh使用
 
-在脚本中修改custom_pid指向的进程号
+支持命令行选项，默认 `attach_time=30` 秒、`is_thread=false`、`freq=99` Hz。
+不指定 PID 时使用 `perf -a` 采样整个系统，输出文件为 `system.perf.data`。
+输出目录使用 `年月日-时分.六位微秒` 格式，例如 `20261221-0050.087997`。
+指定 PID 时，`is_thread=true` 使用 `perf -t` 采样线程，`false` 使用 `perf -p` 采样进程。
 
+```bash
+./attach_perf.sh --attach_time 10  # 全系统采样 10 秒
+./attach_perf.sh --pid 1234 --freq 199  # 以 199 Hz 采样进程
+./attach_perf.sh --pid 1234 --attach_time 10 --is_thread false
+./attach_perf.sh -p 1234 -a 10 -t true
+./attach_perf.sh 1234  # 兼容原来的位置参数 PID
+./attach_perf.sh --help
+```
+
+PID、采样时长和频率必须为正整数，`is_thread` 取值为 `true` 或 `false`。
+频率选项也可写为 `-F 199`。
+
+
+## startup_perf.sh使用
+
+按进程名等待目标出现，发现后调用 `attach_perf.sh` 采样进程，默认采集 30 秒、99 Hz。
+
+```bash
+bash startup_perf.sh myprogram
+bash startup_perf.sh --name myprogram --attach_time 10 --freq 199
+```
+
+每 0.1 秒检查一次，按进程名（comm，通常最多 15 字节）精确匹配，同名进程选择最新启动的一个。
+目标已经运行时立即采样；一次只采集一个 PID，不持续跟踪重启。等待时可用 Ctrl+C 取消。
+采样时长从发现目标后计算，轮询和 perf 启动会有延迟，可能遗漏启动初期或极短进程；
+如需覆盖完整启动过程，使用 `cmd_perf.sh` 启动命令采样。
+输出目录及文件命名沿用 `attach_perf.sh`。
 
 ## gen_html.sh使用
 

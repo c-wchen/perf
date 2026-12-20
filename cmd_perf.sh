@@ -1,37 +1,64 @@
 #!/bin/bash
 
-#DIR_PATH=`date "+%Y%m%d-%k%M"`
-DIR_PATH=`date "+%Y%m%d-%H"`
+freq=99
+command_key=""
 
-if [ ! -d "${DIR_PATH}" ]
-then
-                mkdir ${DIR_PATH}
-fi
+usage() {
+    echo "Usage: cmd_perf.sh [-F|--freq HZ] [command_key]"
+    echo "Omit command_key to list available commands. Default frequency: 99 Hz."
+}
 
-# cmd map
-declare -A cmd_map;
-cmd_map['DD_DIRECT_WR_1MBS_1024CNT']="dd if=/dev/urandom of=/mnt/ext4_disk/$(uuidgen) bs=1024M count=1 oflag=direct"
-cmd_map['DD_DIRECT_WR_1MBS_1024CNT_NVMEDISK']="dd if=/dev/urandom of=/dev/nvme0n1 bs=1M count=1024 oflag=direct"
-cmd_map['DD_DIRECT_WR_8KBS_40960CNT_NVMEDISK']="dd if=/dev/urandom of=/dev/nvme0n1 bs=8K count=40960 oflag=direct"
-cmd_map['DD_DIRECT_WR_16KBS_409600CNT_NVMEDISK']="dd if=/dev/urandom of=/dev/nvme0n1 bs=16K count=409600 oflag=direct"
+fail() {
+    echo "[ERROR] $*" >&2
+    exit 1
+}
 
-echo "===================================================================="
-echo "cmd choose:"
-for key in ${!cmd_map[@]}
-do
-        echo "  $key"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -F|--freq)
+            [ -n "${2:-}" ] || fail "Missing value for $1"
+            freq=$2
+            shift 2
+            ;;
+        -h|--help) usage; exit 0 ;;
+        -*) fail "Unknown option: $1" ;;
+        *)
+            [ -z "$command_key" ] || fail "Only one command key is allowed"
+            command_key=$1
+            shift
+            ;;
+    esac
 done
-echo "===================================================================="
-echo ""
 
-proc_name=$1
-cmdline=${cmd_map[$proc_name]}
+[[ "$freq" =~ ^[0-9]+$ && "$freq" =~ [1-9] ]] || fail "freq must be a positive integer"
 
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+config_file="$script_dir/commands.conf"
+[ -r "$config_file" ] || fail "Cannot read command configuration: $config_file"
+declare -A cmd_map
+while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+    [[ "$line" == *=* ]] || fail "Expected KEY=COMMAND: $line"
+    key=${line%%=*}
+    [[ "$key" =~ ^[a-zA-Z0-9_]+$ ]] || fail "Invalid command key: $key"
+    cmd_map["$key"]=${line#*=}
+done < "$config_file"
 
-if [ ! -z "${cmdline}" ]
-then
-        echo "[INFO] exec cmd ${cmdline}"
-        perf record --call-graph dwarf -o $DIR_PATH/${proc_name}.perf.data -- $cmdline
-else
-        echo "[ERROR] cmd input error." 
+if [ -z "$command_key" ]; then
+    usage
+    echo "Available commands:"
+    for key in "${!cmd_map[@]}"; do
+        printf '  %s: %s\n' "$key" "${cmd_map[$key]}"
+    done
+    exit 0
 fi
+
+cmdline=${cmd_map[$command_key]}
+[ -n "$cmdline" ] || fail "Unknown command key: $command_key"
+
+DIR_PATH=$(date '+%Y%m%d-%H%M.%6N')
+mkdir -p -- "$DIR_PATH" || fail "Cannot create output directory: $DIR_PATH"
+echo "[INFO] exec cmd: $cmdline (freq: $freq Hz)"
+perf record -F "$freq" --call-graph dwarf \
+    -o "$DIR_PATH/${command_key}.perf.data" -- bash -c "$cmdline"
