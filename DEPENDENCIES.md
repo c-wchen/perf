@@ -11,7 +11,7 @@
 | startup_perf.sh | 上述依赖，加 pgrep（procps/procps-ng）、sed |
 | gen_html.sh | perf、Perl（含核心模块 Getopt::Long）、findutils、随包 FlameGraph |
 | fg2flame.sh | trace-cmd、Python >= 3.6、Perl、GNU 常用工具、随包 FlameGraph |
-| func_ftrace.sh / func_graph_ftrace.sh / event_ftrace.sh | mount（util-linux）、awk、head、可用的 tracefs 和内核 tracing 功能 |
+| func_ftrace.sh / event_ftrace.sh / func_graph_ftrace.sh | awk、mkdir、rmdir、cat、已挂载 tracefs、实例内 function / function_graph tracer 支持 |
 | commands.conf 中的 dd 场景 | dd、可用的输入输出路径；文件写场景另需 uuidgen |
 
 Python 解析器只使用标准库，不需要 pip 包。Perl 不需要 CPAN 包。
@@ -81,9 +81,9 @@ bash gen_html.sh <本次输出目录>
 图片和压缩示例保持原始字节，不修改子模块工作区。
 不包含 Git 元数据、本地采集的 perf 数据、系统二进制或安装包。
 
-核心流程为 attach/cmd/startup 采样和 gen_html 转换。包中保留的 ftrace 辅助脚本仍需单独验收：
-`func_graph_ftrace.sh` 的挂载分支混用了 TRACEFS/tracefs；
-`func_ftrace.sh` 在 exec 后的输出和清理不会执行。这些是已有逻辑问题，本次没有改动。
+核心流程为 attach/cmd/startup 采样和 gen_html 转换。ftrace 辅助脚本仍需目标内核验收：
+三个 ftrace 入口均使用独立 instance，正常退出及 INT/TERM 时清理。
+`func_graph_ftrace.sh` 已移除全局配置修改、固定 PID 临时文件和强制 kill -9 的旧逻辑。
 
 离线且系统依赖尚未安装的主机，仍需按发行版、版本、架构以及内核准备 RPM/DEB 及其依赖。
 当前 tar.gz 是脚本发行包，不能称为任意 Linux 上零依赖运行的二进制包。

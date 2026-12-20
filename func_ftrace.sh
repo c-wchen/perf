@@ -1,33 +1,31 @@
 #!/bin/bash
 
-tracefs=`cat /proc/mounts | awk '/tracefs/ { print $2 }' | head -1`
-
-fail() {
-	text=$1;
-
-	echo "Error: $text"
-	exit -1;
+usage() {
+    echo "Usage: func_ftrace.sh -f|--filter <function_filter> -- <command> [args...]"
 }
 
-if [ -z "$tracefs" ]; then
-	mount -t tracefs nodev /sys/kernel/tracing || fail "Failed to mount tracefs"
-	tracefs="/sys/kernel/tracing"
-fi
+function_filter=""
+command_separator=false
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -f|--filter)
+            [ -n "${2:-}" ] || { echo "Missing value for $1" >&2; exit 1; }
+            function_filter=$2
+            shift 2
+            ;;
+        -h|--help) usage; exit 0 ;;
+        --) command_separator=true; shift; break ;;
+        *) usage >&2; exit 1 ;;
+    esac
+done
 
-cd $tracefs || fail "Changing to tracefs directory ($tracefs)";
+[ "$command_separator" = true ] && [ "$#" -gt 0 ] && [ -n "$function_filter" ] || { usage >&2; exit 1; }
 
-echo $$ > set_ftrace_pid
-echo $$ > set_event_pid
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+source "$script_dir/ftrace_common.sh" || exit 1
 
-
-echo function > current_tracer
-echo 1 > options/func_stack_trace # 跟踪函数调用栈
-echo $1 > set_ftrace_filter
-
-echo 1 > tracing_on
-# exec "$@"
-exec "$2"
-
-cat trace
-
-echo 0 > tracing_on
+init_ftrace
+trace_write set_ftrace_filter "$function_filter"
+set_trace_option func_stack_trace
+set_trace_option function-fork
+run_ftrace "$@"

@@ -1,36 +1,25 @@
 #!/bin/bash
 
-tracefs=`cat /proc/mounts | awk '/tracefs/ { print $2 }' | head -1`
-
-fail() {
-	text=$1;
-
-	echo "Error: $text"
-	exit -1;
+usage() {
+    echo "Usage: event_ftrace.sh -- <command> [args...]"
 }
 
-if [ -z "$tracefs" ]; then
-	mount -t tracefs nodev /sys/kernel/tracing || fail "Failed to mount tracefs"
-	tracefs="/sys/kernel/tracing"
-fi
+command_separator=false
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --) command_separator=true; shift; break ;;
+        *) usage >&2; exit 1 ;;
+    esac
+done
 
-cd $tracefs || fail "Changing to tracefs directory ($tracefs)";
+[ "$command_separator" = true ] && [ "$#" -gt 0 ] || { usage >&2; exit 1; }
 
-echo $$ > set_ftrace_pid
-echo $$ > set_event_pid
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+source "$script_dir/ftrace_common.sh" || exit 1
 
-echo 1 > events/enable
-echo function > current_tracer
-
-set_option() {
-	file=$1
-	if [ -f options/$file ]; then
-		echo 1 > options/$file
-	fi
-}
-
-set_option "event-fork"
-set_option "function-fork"
-
-exec "$@"
-
+init_ftrace
+trace_write events/enable 1
+set_trace_option event-fork
+set_trace_option function-fork
+run_ftrace "$@"

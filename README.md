@@ -91,7 +91,21 @@ https://github.com/brendangregg/perf-tools
 
 ## ftrace-tools
 
-./func_graph_ftrace.sh '__sys_connect' /usr/bin/curl http://www.google.com
+`func_ftrace.sh`、`event_ftrace.sh` 和 `func_graph_ftrace.sh` 使用独立 tracing instance。
+命令结束或收到 Ctrl+C / SIGTERM 后，关闭该实例、输出 trace，并删除实例，保留命令退出码。
+不会覆盖全局 tracer、事件开关、过滤器或 trace 缓冲区。三个 ftrace 入口均使用 `--` 分隔目标命令；函数过滤使用 `-f` / `--filter`。
+`--` 后的选项全部原样传给目标命令，旧的位置参数调用方式不再支持：
+
+```bash
+sudo bash func_ftrace.sh -f '__sys_connect' -- /usr/bin/curl http://www.google.com
+sudo bash event_ftrace.sh -- /usr/bin/curl http://www.google.com
+sudo bash func_graph_ftrace.sh -f '__sys_connect' -- /usr/bin/curl http://www.google.com > trace.txt
+```
+
+trace 输出到 stdout，状态提示输出到 stderr；`func_graph_ftrace.sh` 不再自动写入 `/tmp/.trace_*`，可如上重定向保存。
+需要已挂载的 tracefs 和支持实例内 function / function_graph tracer 的内核；不支持时直接报错，不回退修改全局配置。
+脚本不自动挂载 tracefs，必要时先执行 `sudo mount -t tracefs nodev /sys/kernel/tracing`。
+SIGKILL、断电无法触发清理；后台守护进程不属于这三个脚本的命令生命周期管理范围。
 
 
 ## trace-cmd

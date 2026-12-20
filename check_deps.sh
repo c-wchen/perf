@@ -82,7 +82,7 @@ if [[ "$mode" == render || "$mode" == all ]]; then
 fi
 
 if [[ "$mode" == ftrace || "$mode" == all ]]; then
-    check_commands trace-cmd python3 mount awk head mktemp du cut wc rm sleep cat date mkdir
+    check_commands trace-cmd python3 mount awk head mktemp du cut wc rm sleep cat date mkdir rmdir
     check_file fg2folded.py
     if command -v python3 >/dev/null 2>&1; then
         python3 -c 'import sys; assert sys.version_info >= (3, 6), "Python >= 3.6 required"' || missing=1
